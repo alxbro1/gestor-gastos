@@ -1,0 +1,24 @@
+{
+  "name": "gestor-gastos",
+  "private": true,
+  "packageManager": "pnpm@11.2.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @gastos/shared build && pnpm --parallel --filter api --filter web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint && node scripts/check-no-comments.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "check:comments": "node scripts/check-no-comments.mjs",
+    "db:up": "docker compose -f infra/docker-compose.dev.yml up -d",
+    "db:migrate": "pnpm --filter api migration:run",
+    "db:seed": "pnpm --filter api seed",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3",
+    "typescript": "^5.6.3"
+  }
+}

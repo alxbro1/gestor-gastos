@@ -1,10 +1,18 @@
 import { DataSource } from 'typeorm';
 import * as dotenv from 'dotenv';
 import { resolve } from 'path';
+import { User } from '../modules/users/entities/user.entity';
+import { Account } from '../modules/accounts/entities/account.entity';
+import { AccountMember } from '../modules/accounts/entities/account-member.entity';
+import { Invitation } from '../modules/invitations/entities/invitation.entity';
+import { Category } from '../modules/categories/entities/category.entity';
+import { Transaction } from '../modules/transactions/entities/transaction.entity';
+import { TransactionSplit } from '../modules/transactions/entities/transaction-split.entity';
+import { Settlement } from '../modules/balances/entities/settlement.entity';
 
 dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env' });
 
-const rootDir = process.cwd();
+const baseDir = __dirname;
 
 export const AppDataSource = new DataSource({
   type: 'mysql',
@@ -14,16 +22,16 @@ export const AppDataSource = new DataSource({
   password: process.env.DB_PASSWORD || 'gastos',
   database: process.env.DB_NAME || 'gastos',
   entities: [
-    resolve(rootDir, 'src/modules/users/entities/user.entity.ts'),
-    resolve(rootDir, 'src/modules/accounts/entities/account.entity.ts'),
-    resolve(rootDir, 'src/modules/accounts/entities/account-member.entity.ts'),
-    resolve(rootDir, 'src/modules/invitations/entities/invitation.entity.ts'),
-    resolve(rootDir, 'src/modules/categories/entities/category.entity.ts'),
-    resolve(rootDir, 'src/modules/transactions/entities/transaction.entity.ts'),
-    resolve(rootDir, 'src/modules/transactions/entities/transaction-split.entity.ts'),
-    resolve(rootDir, 'src/modules/balances/entities/settlement.entity.ts'),
+    User,
+    Account,
+    AccountMember,
+    Invitation,
+    Category,
+    Transaction,
+    TransactionSplit,
+    Settlement,
   ],
-  migrations: [resolve(rootDir, 'src/database/migrations/*.ts')],
+  migrations: [resolve(baseDir, 'migrations/*.{ts,js}')],
   synchronize: false,
   logging: false,
 });

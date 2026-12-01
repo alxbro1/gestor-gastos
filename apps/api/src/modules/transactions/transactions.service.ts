@@ -5,7 +5,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   Currency,
   CursorPage,
@@ -21,6 +21,7 @@ import { User } from '../users/entities/user.entity';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { Transaction } from './entities/transaction.entity';
 import { TransactionSplit } from './entities/transaction-split.entity';
+import { CreateBulkTransactionsDto } from './dto/create-bulk-transactions.dto';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
 import { calculateSplits } from './split-calculator';
@@ -100,40 +101,108 @@ export class TransactionsService {
     currentUser: User,
     dto: CreateTransactionDto,
   ): Promise<TransactionDto> {
+    const account = await this.loadAccountWithMembers(accountId);
+    const defaultUsdRate =
+      dto.currency === Currency.USD && !dto.exchangeRate
+        ? await this.resolveDefaultUsdRate(currentUser)
+        : null;
+
+    const savedTx = await this.persistTransaction(
+      this.txRepo.manager,
+      account,
+      currentUser,
+      dto,
+      defaultUsdRate,
+    );
+
+    return this.getById(savedTx.id);
+  }
+
+  async createBulk(
+    accountId: string,
+    currentUser: User,
+    dto: CreateBulkTransactionsDto,
+  ): Promise<{ count: number }> {
+    const account = await this.loadAccountWithMembers(accountId);
+
+    for (const item of dto.items) {
+      this.assertPaidByMembership(account, item.paidById || currentUser.id);
+    }
+
+    const needsDefaultUsdRate = dto.items.some(
+      (item) => item.currency === Currency.USD && !item.exchangeRate,
+    );
+    const defaultUsdRate = needsDefaultUsdRate
+      ? await this.resolveDefaultUsdRate(currentUser)
+      : null;
+
+    await this.txRepo.manager.transaction(async (manager) => {
+      for (const item of dto.items) {
+        await this.persistTransaction(
+          manager,
+          account,
+          currentUser,
+          item,
+          defaultUsdRate,
+        );
+      }
+    });
+
+    return { count: dto.items.length };
+  }
+
+  private async loadAccountWithMembers(accountId: string): Promise<Account> {
     const account = await this.accountRepo.findOne({
       where: { id: accountId },
       relations: ['members'],
     });
     if (!account) throw new NotFoundException('Account not found');
+    return account;
+  }
 
-    const paidById = dto.paidById || currentUser.id;
+  private assertPaidByMembership(account: Account, paidById: string): void {
     const isMember = account.members.some((m) => m.userId === paidById);
     if (!isMember) {
       throw new ForbiddenException('Payer is not a member of the account');
     }
+  }
+
+  private async resolveDefaultUsdRate(
+    currentUser: User,
+  ): Promise<{ rate: number; source: RateSource }> {
+    const source = currentUser.preferredRateSource || RateSource.BLUE;
+    try {
+      const rateData = await this.ratesService.getRate(source);
+      return { rate: rateData.sell, source };
+    } catch {
+      throw new UnprocessableEntityException(
+        'Unable to fetch exchange rate. Please specify an exchange rate manually.',
+      );
+    }
+  }
+
+  private async persistTransaction(
+    manager: EntityManager,
+    account: Account,
+    currentUser: User,
+    dto: CreateTransactionDto,
+    defaultUsdRate: { rate: number; source: RateSource } | null,
+  ): Promise<Transaction> {
+    const paidById = dto.paidById || currentUser.id;
+    this.assertPaidByMembership(account, paidById);
 
     const amountMinor = toMinor(dto.amount);
-    let exchangeRate = dto.exchangeRate;
-    let rateSource = dto.rateSource ?? null;
+    let exchangeRate = 1.0;
+    let rateSource: RateSource | null = null;
 
     if (dto.currency === Currency.USD) {
-      if (exchangeRate) {
+      if (dto.exchangeRate) {
+        exchangeRate = dto.exchangeRate;
         rateSource = RateSource.MANUAL;
-      } else {
-        const source = currentUser.preferredRateSource || RateSource.BLUE;
-        try {
-          const rateData = await this.ratesService.getRate(source);
-          exchangeRate = rateData.sell;
-          rateSource = source;
-        } catch {
-          throw new UnprocessableEntityException(
-            'Unable to fetch exchange rate. Please specify an exchange rate manually.',
-          );
-        }
+      } else if (defaultUsdRate) {
+        exchangeRate = defaultUsdRate.rate;
+        rateSource = defaultUsdRate.source;
       }
-    } else {
-      exchangeRate = 1.0;
-      rateSource = null;
     }
 
     const amountArsMinor =
@@ -141,8 +210,11 @@ export class TransactionsService {
         ? convertToArsMinor(amountMinor, exchangeRate)
         : amountMinor;
 
-    const tx = this.txRepo.create({
-      accountId,
+    const txManagerRepo = manager.getRepository(Transaction);
+    const splitManagerRepo = manager.getRepository(TransactionSplit);
+
+    const tx = txManagerRepo.create({
+      accountId: account.id,
       createdById: currentUser.id,
       paidById,
       categoryId: dto.categoryId || null,
@@ -157,7 +229,7 @@ export class TransactionsService {
       receiptKey: dto.receiptKey || null,
     });
 
-    const savedTx = await this.txRepo.save(tx);
+    const savedTx = await txManagerRepo.save(tx);
 
     const isExpenseType =
       savedTx.type === TransactionType.EXPENSE ||
@@ -166,9 +238,9 @@ export class TransactionsService {
     if (isExpenseType) {
       const splits = calculateSplits(account.splitMode, account.members, amountArsMinor);
       if (splits.length > 0) {
-        await this.splitRepo.save(
+        await splitManagerRepo.save(
           splits.map((s) =>
-            this.splitRepo.create({
+            splitManagerRepo.create({
               transactionId: savedTx.id,
               userId: s.userId,
               amountArsMinor: s.amountArsMinor,
@@ -178,7 +250,7 @@ export class TransactionsService {
       }
     }
 
-    return this.getById(savedTx.id);
+    return savedTx;
   }
 
   async getById(id: string): Promise<TransactionDto> {

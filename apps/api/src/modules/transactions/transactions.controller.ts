@@ -14,6 +14,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccountMemberGuard } from '../../common/guards/account-member.guard';
 import { User } from '../users/entities/user.entity';
 import { TransactionsService } from './transactions.service';
+import { CreateBulkTransactionsDto } from './dto/create-bulk-transactions.dto';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
 
@@ -39,6 +40,15 @@ export class TransactionsController {
     @Body() dto: CreateTransactionDto,
   ): Promise<TransactionDto> {
     return this.transactionsService.create(accountId, user, dto);
+  }
+
+  @Post('bulk')
+  async createBulk(
+    @Param('id') accountId: string,
+    @CurrentUser() user: User,
+    @Body() dto: CreateBulkTransactionsDto,
+  ): Promise<{ count: number }> {
+    return this.transactionsService.createBulk(accountId, user, dto);
   }
 
   @Delete(':txId')

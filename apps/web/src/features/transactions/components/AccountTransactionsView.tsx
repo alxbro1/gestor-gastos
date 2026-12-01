@@ -15,6 +15,7 @@ import { formatDay } from '@/shared/lib/dates';
 import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { BulkUploadTransactionsModal } from '@/features/transactions/components/BulkUploadTransactionsModal';
 import { CreateTransactionModal } from '@/features/transactions/components/CreateTransactionModal';
 
 interface AccountTransactionsViewProps {
@@ -29,6 +30,7 @@ export function AccountTransactionsView({
   initialPage,
 }: AccountTransactionsViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } =
     useInfiniteQuery({
@@ -75,7 +77,7 @@ export function AccountTransactionsView({
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {account.splitMode !== 'NONE' && (
             <a
               href={`/accounts/${account.id}/balances`}
@@ -90,6 +92,9 @@ export function AccountTransactionsView({
           >
             ⚙️ Ajustes
           </a>
+          <Button variant="secondary" onClick={() => setIsBulkModalOpen(true)}>
+            📥 Carga masiva
+          </Button>
           <Button onClick={() => setIsModalOpen(true)}>+ Nuevo movimiento</Button>
         </div>
       </div>
@@ -229,6 +234,14 @@ export function AccountTransactionsView({
         accountId={account.id}
         categories={categories}
         members={account.members}
+        onSuccess={() => refetch()}
+      />
+
+      <BulkUploadTransactionsModal
+        isOpen={isBulkModalOpen}
+        onClose={() => setIsBulkModalOpen(false)}
+        account={account}
+        categories={categories}
         onSuccess={() => refetch()}
       />
     </div>

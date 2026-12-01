@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check:comments": "node scripts/check-no-comments.mjs",
+    "deploy:api": "bash scripts/deploy-backend.sh",
     "db:up": "docker compose -f infra/docker-compose.dev.yml up -d",
     "db:migrate": "pnpm --filter api migration:run",
     "db:seed": "pnpm --filter api seed",

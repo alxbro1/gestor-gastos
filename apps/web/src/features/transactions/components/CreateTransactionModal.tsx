@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/shared/ui/Button';
 import { Input } from '@/shared/ui/Input';
 import { Select } from '@/shared/ui/Select';
@@ -10,8 +10,9 @@ import {
   TransactionType,
   type CategoryDto,
   type AccountMemberDto,
+  type TransactionDto,
 } from '@gastos/shared';
-import { todayIsoDate } from '@/shared/lib/dates';
+import { todayIsoDate, toDateInputValue } from '@/shared/lib/dates';
 
 interface CreateTransactionModalProps {
   isOpen: boolean;
@@ -19,7 +20,22 @@ interface CreateTransactionModalProps {
   accountId: string;
   categories: CategoryDto[];
   members: AccountMemberDto[];
+  transaction?: TransactionDto | null;
   onSuccess: () => void;
+}
+
+function getCategoriesForType(
+  categories: CategoryDto[],
+  type: TransactionType,
+): CategoryDto[] {
+  if (type === TransactionType.RECURRING_EXPENSE) {
+    return categories.filter(
+      (c) =>
+        c.type === TransactionType.EXPENSE ||
+        c.type === TransactionType.RECURRING_EXPENSE,
+    );
+  }
+  return categories.filter((c) => c.type === type);
 }
 
 export function CreateTransactionModal({
@@ -28,8 +44,10 @@ export function CreateTransactionModal({
   accountId,
   categories,
   members,
+  transaction = null,
   onSuccess,
 }: CreateTransactionModalProps) {
+  const isEditing = Boolean(transaction);
   const [type, setType] = useState<TransactionType>(TransactionType.EXPENSE);
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -41,7 +59,50 @@ export function CreateTransactionModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const filteredCategories = categories.filter((c) => c.type === type);
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    setLoading(false);
+    if (transaction) {
+      setType(transaction.type);
+      setDescription(transaction.description);
+      setAmount((transaction.amountMinor / 100).toString());
+      setCurrency(transaction.currency);
+      setExchangeRate(
+        transaction.currency === Currency.USD
+          ? transaction.exchangeRate.toString()
+          : '',
+      );
+      setCategoryId(transaction.category?.id ?? '');
+      setPaidById(transaction.paidBy.id);
+      setOccurredAt(toDateInputValue(transaction.occurredAt));
+      return;
+    }
+    setType(TransactionType.EXPENSE);
+    setDescription('');
+    setAmount('');
+    setCurrency(Currency.ARS);
+    setExchangeRate('');
+    setCategoryId('');
+    setPaidById('');
+    setOccurredAt(todayIsoDate());
+  }, [isOpen, transaction]);
+
+  const filteredCategories = useMemo(
+    () => getCategoriesForType(categories, type),
+    [categories, type],
+  );
+
+  function handleTypeChange(nextType: TransactionType) {
+    setType(nextType);
+    if (categoryId) {
+      const nextCategories = getCategoriesForType(categories, nextType);
+      const stillValid = nextCategories.some((c) => c.id === categoryId);
+      if (!stillValid) {
+        setCategoryId('');
+      }
+    }
+  }
 
   async function handleCurrencyChange(newCurrency: Currency) {
     setCurrency(newCurrency);
@@ -87,8 +148,11 @@ export function CreateTransactionModal({
     }
 
     try {
-      const res = await fetch(`/api/proxy/accounts/${accountId}/transactions`, {
-        method: 'POST',
+      const endpoint = transaction
+        ? `/api/proxy/accounts/${accountId}/transactions/${transaction.id}`
+        : `/api/proxy/accounts/${accountId}/transactions`;
+      const res = await fetch(endpoint, {
+        method: transaction ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -109,7 +173,11 @@ export function CreateTransactionModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Nuevo movimiento">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEditing ? 'Editar movimiento' : 'Nuevo movimiento'}
+    >
       {error && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg font-medium">
           {error}
@@ -125,7 +193,7 @@ export function CreateTransactionModal({
                 ? 'bg-rose-50 text-rose-700 border-rose-300'
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
-            onClick={() => setType(TransactionType.EXPENSE)}
+            onClick={() => handleTypeChange(TransactionType.EXPENSE)}
           >
             💸 Gasto puntual
           </button>
@@ -136,7 +204,7 @@ export function CreateTransactionModal({
                 ? 'bg-orange-50 text-orange-700 border-orange-300'
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
-            onClick={() => setType(TransactionType.RECURRING_EXPENSE)}
+            onClick={() => handleTypeChange(TransactionType.RECURRING_EXPENSE)}
           >
             🔄 Gasto recurrente
           </button>
@@ -147,7 +215,7 @@ export function CreateTransactionModal({
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
-            onClick={() => setType(TransactionType.INCOME)}
+            onClick={() => handleTypeChange(TransactionType.INCOME)}
           >
             💰 Ingreso real
           </button>
@@ -158,7 +226,7 @@ export function CreateTransactionModal({
                 ? 'bg-blue-50 text-blue-700 border-blue-300'
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
-            onClick={() => setType(TransactionType.PROJECTED_INCOME)}
+            onClick={() => handleTypeChange(TransactionType.PROJECTED_INCOME)}
           >
             📈 Ingreso programado
           </button>
@@ -169,7 +237,7 @@ export function CreateTransactionModal({
                 ? 'bg-purple-50 text-purple-700 border-purple-300'
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
-            onClick={() => setType(TransactionType.DEBT_PAYABLE)}
+            onClick={() => handleTypeChange(TransactionType.DEBT_PAYABLE)}
           >
             📋 Deuda a pagar (pasivo)
           </button>

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -17,6 +18,7 @@ import { TransactionsService } from './transactions.service';
 import { CreateBulkTransactionsDto } from './dto/create-bulk-transactions.dto';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
+import { UpdateTransactionDto } from './dto/update-transaction.dto';
 
 @ApiTags('transactions')
 @ApiBearerAuth()
@@ -49,6 +51,16 @@ export class TransactionsController {
     @Body() dto: CreateBulkTransactionsDto,
   ): Promise<{ count: number }> {
     return this.transactionsService.createBulk(accountId, user, dto);
+  }
+
+  @Patch(':txId')
+  async update(
+    @Param('id') accountId: string,
+    @Param('txId') txId: string,
+    @CurrentUser() user: User,
+    @Body() dto: UpdateTransactionDto,
+  ): Promise<TransactionDto> {
+    return this.transactionsService.update(accountId, txId, user, dto);
   }
 
   @Delete(':txId')

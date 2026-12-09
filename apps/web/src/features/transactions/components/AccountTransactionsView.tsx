@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   Currency,
@@ -24,13 +24,76 @@ interface AccountTransactionsViewProps {
   initialPage: CursorPage<TransactionDto>;
 }
 
+function getAmountColorClass(type: TransactionType): string {
+  if (type === TransactionType.INCOME) return 'text-emerald-600';
+  if (type === TransactionType.PROJECTED_INCOME) return 'text-blue-600';
+  if (type === TransactionType.DEBT_PAYABLE) return 'text-purple-600';
+  return 'text-slate-900';
+}
+
+function getAmountPrefix(type: TransactionType): string {
+  return type === TransactionType.INCOME ||
+    type === TransactionType.PROJECTED_INCOME
+    ? '+'
+    : '-';
+}
+
+function TransactionTypeBadge({ type }: { type: TransactionType }) {
+  if (type === TransactionType.RECURRING_EXPENSE) {
+    return (
+      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 font-semibold border border-orange-200 whitespace-nowrap">
+        Recurrente
+      </span>
+    );
+  }
+  if (type === TransactionType.PROJECTED_INCOME) {
+    return (
+      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200 whitespace-nowrap">
+        Proyectado
+      </span>
+    );
+  }
+  if (type === TransactionType.DEBT_PAYABLE) {
+    return (
+      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 font-semibold border border-purple-200 whitespace-nowrap">
+        Pasivo / Deuda
+      </span>
+    );
+  }
+  return null;
+}
+
+function CategoryPill({ category }: { category: TransactionDto['category'] }) {
+  if (!category) {
+    return <span className="text-slate-400">-</span>;
+  }
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium"
+      style={{
+        backgroundColor: `${category.color}15`,
+        color: category.color,
+      }}
+    >
+      <span
+        className="w-1.5 h-1.5 rounded-full"
+        style={{ backgroundColor: category.color }}
+      />
+      {category.name}
+    </span>
+  );
+}
+
 export function AccountTransactionsView({
   account,
   categories,
   initialPage,
 }: AccountTransactionsViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] =
+    useState<TransactionDto | null>(null);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } =
     useInfiniteQuery({
@@ -50,9 +113,43 @@ export function AccountTransactionsView({
       },
     });
 
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasNextPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const firstEntry = entries[0];
+        if (firstEntry?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { rootMargin: '200px' },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+
   const allTransactions = data.pages.flatMap((page) => page.items);
 
-  async function handleDelete(txId: string) {
+  function openCreateModal() {
+    setEditingTransaction(null);
+    setIsModalOpen(true);
+  }
+
+  function openEditModal(tx: TransactionDto) {
+    setEditingTransaction(tx);
+    setIsModalOpen(true);
+  }
+
+  function closeTransactionModal() {
+    setIsModalOpen(false);
+    setEditingTransaction(null);
+  }
+
+  async function handleDelete(e: React.MouseEvent, txId: string) {
+    e.stopPropagation();
     if (!confirm('¿Seguro que querés eliminar este movimiento?')) return;
     await fetch(`/api/proxy/accounts/${account.id}/transactions/${txId}`, {
       method: 'DELETE',
@@ -95,7 +192,7 @@ export function AccountTransactionsView({
           <Button variant="secondary" onClick={() => setIsBulkModalOpen(true)}>
             📥 Carga masiva
           </Button>
-          <Button onClick={() => setIsModalOpen(true)}>+ Nuevo movimiento</Button>
+          <Button onClick={openCreateModal}>+ Nuevo movimiento</Button>
         </div>
       </div>
 
@@ -105,86 +202,42 @@ export function AccountTransactionsView({
             title="No hay movimientos cargados"
             description="Comenzá registrando el primer gasto o ingreso para esta cuenta."
             action={
-              <Button onClick={() => setIsModalOpen(true)}>Cargar movimiento</Button>
+              <Button onClick={openCreateModal}>Cargar movimiento</Button>
             }
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-400 font-semibold uppercase tracking-wider">
-                  <th className="pb-3 px-2">Fecha</th>
-                  <th className="pb-3 px-2">Descripción</th>
-                  <th className="pb-3 px-2">Categoría</th>
-                  <th className="pb-3 px-2">Pagado por</th>
-                  <th className="pb-3 px-2 text-right">Monto</th>
-                  <th className="pb-3 px-2 text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {allTransactions.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-2 text-slate-500 whitespace-nowrap">
-                      {formatDay(tx.occurredAt)}
-                    </td>
-                    <td className="py-3 px-2 font-medium text-slate-800">
-                      <div className="flex items-center gap-1.5">
-                        <span>{tx.description}</span>
-                        {tx.type === TransactionType.RECURRING_EXPENSE && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 font-semibold border border-orange-200">
-                            Recurrente
-                          </span>
-                        )}
-                        {tx.type === TransactionType.PROJECTED_INCOME && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-                            Proyectado
-                          </span>
-                        )}
-                        {tx.type === TransactionType.DEBT_PAYABLE && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 font-semibold border border-purple-200">
-                            Pasivo / Deuda
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-2">
-                      {tx.category ? (
-                        <span
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium"
-                          style={{
-                            backgroundColor: `${tx.category.color}15`,
-                            color: tx.category.color,
-                          }}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: tx.category.color }}
-                          />
-                          {tx.category.name}
+          <>
+            <div className="md:hidden space-y-3">
+              {allTransactions.map((tx) => (
+                <div
+                  key={tx.id}
+                  onClick={() => openEditModal(tx)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openEditModal(tx);
+                    }
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white p-3.5 active:bg-slate-50 transition-colors cursor-pointer space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold text-slate-900 break-words">
+                          {tx.description}
                         </span>
-                      ) : (
-                        <span className="text-slate-400">-</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-2 text-slate-600">
-                      {tx.paidBy.name || 'Usuario'}
-                    </td>
-                    <td className="py-3 px-2 text-right whitespace-nowrap">
-                      <div
-                        className={`font-semibold ${
-                          tx.type === TransactionType.INCOME
-                            ? 'text-emerald-600'
-                            : tx.type === TransactionType.PROJECTED_INCOME
-                            ? 'text-blue-600'
-                            : tx.type === TransactionType.DEBT_PAYABLE
-                            ? 'text-purple-600'
-                            : 'text-slate-900'
-                        }`}
-                      >
-                        {tx.type === TransactionType.INCOME ||
-                        tx.type === TransactionType.PROJECTED_INCOME
-                          ? '+'
-                          : '-'}
+                        <TransactionTypeBadge type={tx.type} />
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {formatDay(tx.occurredAt)} · {tx.paidBy.name || 'Usuario'}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className={`text-sm font-bold ${getAmountColorClass(tx.type)}`}>
+                        {getAmountPrefix(tx.type)}
                         {formatMoney(tx.amountArsMinor)}
                       </div>
                       {tx.type === TransactionType.DEBT_PAYABLE && (
@@ -197,43 +250,115 @@ export function AccountTransactionsView({
                           u$s {(tx.amountMinor / 100).toFixed(2)} (@ {tx.exchangeRate})
                         </div>
                       )}
-                    </td>
-                    <td className="py-3 px-2 text-right">
-                      <button
-                        onClick={() => handleDelete(tx.id)}
-                        className="text-slate-400 hover:text-rose-600 transition-colors p-1"
-                        title="Eliminar"
-                      >
-                        🗑️
-                      </button>
-                    </td>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <div>{tx.category ? <CategoryPill category={tx.category} /> : <span className="text-[11px] text-slate-400">Sin categoría</span>}</div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDelete(e, tx.id)}
+                      className="text-slate-400 hover:text-rose-600 transition-colors p-2 -mr-1.5 rounded-lg"
+                      title="Eliminar"
+                      aria-label={`Eliminar ${tx.description}`}
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-400 font-semibold uppercase tracking-wider">
+                    <th className="pb-3 px-2">Fecha</th>
+                    <th className="pb-3 px-2">Descripción</th>
+                    <th className="pb-3 px-2">Categoría</th>
+                    <th className="pb-3 px-2">Pagado por</th>
+                    <th className="pb-3 px-2 text-right">Monto</th>
+                    <th className="pb-3 px-2 text-right">Acción</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {allTransactions.map((tx) => (
+                    <tr
+                      key={tx.id}
+                      onClick={() => openEditModal(tx)}
+                      className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-2 text-slate-500 whitespace-nowrap">
+                        {formatDay(tx.occurredAt)}
+                      </td>
+                      <td className="py-3 px-2 font-medium text-slate-800">
+                        <div className="flex items-center gap-1.5">
+                          <span>{tx.description}</span>
+                          <TransactionTypeBadge type={tx.type} />
+                        </div>
+                      </td>
+                      <td className="py-3 px-2">
+                        <CategoryPill category={tx.category} />
+                      </td>
+                      <td className="py-3 px-2 text-slate-600">
+                        {tx.paidBy.name || 'Usuario'}
+                      </td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap">
+                        <div className={`font-semibold ${getAmountColorClass(tx.type)}`}>
+                          {getAmountPrefix(tx.type)}
+                          {formatMoney(tx.amountArsMinor)}
+                        </div>
+                        {tx.type === TransactionType.DEBT_PAYABLE && (
+                          <div className="text-[10px] text-purple-600 font-medium">
+                            No resta liquidez
+                          </div>
+                        )}
+                        {tx.currency === Currency.USD && (
+                          <div className="text-[10px] text-slate-400">
+                            u$s {(tx.amountMinor / 100).toFixed(2)} (@ {tx.exchangeRate})
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => handleDelete(e, tx.id)}
+                          className="text-slate-400 hover:text-rose-600 transition-colors p-1"
+                          title="Eliminar"
+                          aria-label={`Eliminar ${tx.description}`}
+                        >
+                          🗑️
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {hasNextPage && (
-          <div className="pt-4 text-center border-t border-slate-100 mt-4">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => fetchNextPage()}
-              disabled={isFetchingNextPage}
-            >
-              {isFetchingNextPage ? 'Cargando más...' : 'Cargar más movimientos'}
-            </Button>
+          <div
+            ref={loadMoreRef}
+            className="pt-4 text-center border-t border-slate-100 mt-4"
+          >
+            <span className="text-xs text-slate-500">
+              {isFetchingNextPage
+                ? 'Cargando más movimientos...'
+                : 'Deslizá para cargar más movimientos'}
+            </span>
           </div>
         )}
       </Card>
 
       <CreateTransactionModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={closeTransactionModal}
         accountId={account.id}
         categories={categories}
         members={account.members}
+        transaction={editingTransaction}
         onSuccess={() => refetch()}
       />
 

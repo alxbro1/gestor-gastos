@@ -146,4 +146,19 @@ describe('bulk-csv', () => {
     expect(firstRow.error).toContain('Fecha inválida');
     expect(firstRow.error).toContain('Categoría "Inventada"');
   });
+
+  it('matches EXPENSE categories for RECURRING_EXPENSE rows', () => {
+    const csv = [
+      'fecha,descripcion,monto,moneda,categoria,cotizacion,tipo,pagado_por',
+      '2026-11-30,Curso mensual,15000,ARS,educacion,,RECURRING_EXPENSE,',
+    ].join('\n');
+
+    const result = parseBulkCsv(csv, categories, account.members);
+
+    expect(result.fileError).toBeNull();
+    const [row] = result.rows;
+    expect(row?.error).toBeNull();
+    expect(row?.payload?.type).toBe(TransactionType.RECURRING_EXPENSE);
+    expect(row?.payload?.categoryId).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  });
 });

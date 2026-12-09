@@ -18,7 +18,12 @@ import { User } from '../../users/entities/user.entity';
 import { TransactionSplit } from './transaction-split.entity';
 
 @Entity('transactions')
-@Index(['accountId', 'occurredAt', 'id'])
+@Index('IDX_transactions_account_occurred_created_id', [
+  'accountId',
+  'occurredAt',
+  'createdAt',
+  'id',
+])
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

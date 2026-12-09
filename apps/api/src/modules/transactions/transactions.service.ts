@@ -24,6 +24,7 @@ import { TransactionSplit } from './entities/transaction-split.entity';
 import { CreateBulkTransactionsDto } from './dto/create-bulk-transactions.dto';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
+import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { calculateSplits } from './split-calculator';
 
 @Injectable()
@@ -74,14 +75,17 @@ export class TransactionsService {
     }
 
     if (query.cursor) {
-      const { occurredAt, id } = decodeCursor(query.cursor);
+      const { occurredAt, createdAt, id } = decodeCursor(query.cursor);
       qb.andWhere(
-        '(t.occurredAt < :occurredAt OR (t.occurredAt = :occurredAt AND t.id < :id))',
-        { occurredAt, id },
+        '(t.occurredAt < :occurredAt OR (t.occurredAt = :occurredAt AND (t.createdAt < :createdAt OR (t.createdAt = :createdAt AND t.id < :id))))',
+        { occurredAt, createdAt: new Date(createdAt), id },
       );
     }
 
-    qb.orderBy('t.occurredAt', 'DESC').addOrderBy('t.id', 'DESC').take(limit + 1);
+    qb.orderBy('t.occurredAt', 'DESC')
+      .addOrderBy('t.createdAt', 'DESC')
+      .addOrderBy('t.id', 'DESC')
+      .take(limit + 1);
 
     const rows = await qb.getMany();
     const hasMore = rows.length > limit;
@@ -181,6 +185,33 @@ export class TransactionsService {
     }
   }
 
+  private async syncSplits(
+    splitManagerRepo: Repository<TransactionSplit>,
+    account: Account,
+    transactionId: string,
+    type: TransactionType,
+    amountArsMinor: number,
+  ): Promise<void> {
+    const isExpenseType =
+      type === TransactionType.EXPENSE ||
+      type === TransactionType.RECURRING_EXPENSE;
+
+    if (!isExpenseType) return;
+
+    const splits = calculateSplits(account.splitMode, account.members, amountArsMinor);
+    if (splits.length > 0) {
+      await splitManagerRepo.save(
+        splits.map((s) =>
+          splitManagerRepo.create({
+            transactionId,
+            userId: s.userId,
+            amountArsMinor: s.amountArsMinor,
+          }),
+        ),
+      );
+    }
+  }
+
   private async persistTransaction(
     manager: EntityManager,
     account: Account,
@@ -231,26 +262,89 @@ export class TransactionsService {
 
     const savedTx = await txManagerRepo.save(tx);
 
-    const isExpenseType =
-      savedTx.type === TransactionType.EXPENSE ||
-      savedTx.type === TransactionType.RECURRING_EXPENSE;
+    await this.syncSplits(
+      splitManagerRepo,
+      account,
+      savedTx.id,
+      savedTx.type,
+      amountArsMinor,
+    );
 
-    if (isExpenseType) {
-      const splits = calculateSplits(account.splitMode, account.members, amountArsMinor);
-      if (splits.length > 0) {
-        await splitManagerRepo.save(
-          splits.map((s) =>
-            splitManagerRepo.create({
-              transactionId: savedTx.id,
-              userId: s.userId,
-              amountArsMinor: s.amountArsMinor,
-            }),
-          ),
-        );
+    return savedTx;
+  }
+
+  async update(
+    accountId: string,
+    txId: string,
+    currentUser: User,
+    dto: UpdateTransactionDto,
+  ): Promise<TransactionDto> {
+    const existing = await this.txRepo.findOne({
+      where: { id: txId, accountId },
+    });
+    if (!existing) throw new NotFoundException('Transaction not found');
+
+    const account = await this.loadAccountWithMembers(accountId);
+    const nextPaidById = dto.paidById ?? existing.paidById;
+    this.assertPaidByMembership(account, nextPaidById);
+
+    const nextType = dto.type ?? existing.type;
+    const nextCurrency = dto.currency ?? existing.currency;
+    const nextAmountMinor =
+      dto.amount !== undefined ? toMinor(dto.amount) : existing.amountMinor;
+
+    let exchangeRate = 1.0;
+    let rateSource: RateSource | null = null;
+
+    if (nextCurrency === Currency.USD) {
+      if (dto.exchangeRate !== undefined) {
+        exchangeRate = dto.exchangeRate;
+        rateSource = RateSource.MANUAL;
+      } else if (existing.currency === Currency.USD) {
+        exchangeRate = existing.exchangeRate;
+        rateSource = existing.rateSource;
+      } else {
+        const defaultRate = await this.resolveDefaultUsdRate(currentUser);
+        exchangeRate = defaultRate.rate;
+        rateSource = defaultRate.source;
       }
     }
 
-    return savedTx;
+    const amountArsMinor =
+      nextCurrency === Currency.USD
+        ? convertToArsMinor(nextAmountMinor, exchangeRate)
+        : nextAmountMinor;
+
+    await this.txRepo.manager.transaction(async (manager) => {
+      const txManagerRepo = manager.getRepository(Transaction);
+      const splitManagerRepo = manager.getRepository(TransactionSplit);
+
+      existing.type = nextType;
+      existing.description = dto.description ?? existing.description;
+      existing.amountMinor = nextAmountMinor;
+      existing.currency = nextCurrency;
+      existing.exchangeRate = exchangeRate;
+      existing.rateSource = rateSource;
+      existing.amountArsMinor = amountArsMinor;
+      existing.paidById = nextPaidById;
+      existing.categoryId =
+        dto.categoryId !== undefined ? dto.categoryId : existing.categoryId;
+      existing.occurredAt = dto.occurredAt ?? existing.occurredAt;
+      existing.receiptKey =
+        dto.receiptKey !== undefined ? dto.receiptKey : existing.receiptKey;
+
+      await txManagerRepo.save(existing);
+      await splitManagerRepo.delete({ transactionId: existing.id });
+      await this.syncSplits(
+        splitManagerRepo,
+        account,
+        existing.id,
+        nextType,
+        amountArsMinor,
+      );
+    });
+
+    return this.getById(existing.id);
   }
 
   async getById(id: string): Promise<TransactionDto> {

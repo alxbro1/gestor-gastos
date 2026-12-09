@@ -381,7 +381,11 @@ export function parseBulkCsv(
     let categoryLabel = 'Sin categoría';
     if (categoryRaw && type) {
       const match = categories.find(
-        (c) => c.type === type && normalizeText(c.name) === normalizeText(categoryRaw),
+        (c) =>
+          (c.type === type ||
+            (type === TransactionType.RECURRING_EXPENSE &&
+              c.type === TransactionType.EXPENSE)) &&
+          normalizeText(c.name) === normalizeText(categoryRaw),
       );
       if (!match) {
         errors.push(`Categoría "${categoryRaw}" inexistente para ${type}`);

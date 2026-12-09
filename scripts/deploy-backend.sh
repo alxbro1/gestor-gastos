@@ -9,6 +9,7 @@ DEPLOY_HEALTH_RETRIES="${DEPLOY_HEALTH_RETRIES:-30}"
 DEPLOY_PUBLIC_URL="${DEPLOY_PUBLIC_URL:-}"
 DRY_RUN="false"
 SKIP_LOCAL_CHECKS="false"
+SKIP_MIGRATIONS="false"
 ROLLBACK_MODE="false"
 ROLLBACK_TARGET=""
 
@@ -25,6 +26,7 @@ Options:
   --retries <count>          Health check retry attempts, 2s apart (default: 30)
   --dry-run                  Preview pending commits on the server without deploying
   --skip-local-checks        Skip local git clean and origin sync validation
+  --skip-migrations          Skip explicit migration run before starting the API container
   --rollback [commit]        Roll back to previous deployed commit or specified commit SHA
   -h, --help                 Show this help message
 
@@ -90,6 +92,10 @@ parse_arguments() {
         SKIP_LOCAL_CHECKS="true"
         shift
         ;;
+      --skip-migrations)
+        SKIP_MIGRATIONS="true"
+        shift
+        ;;
       --rollback)
         ROLLBACK_MODE="true"
         if [[ $# -ge 2 && -n "${2:-}" && "${2:-}" != -* ]]; then
@@ -144,7 +150,7 @@ ensure_local_git_synced() {
 
 run_remote_deploy() {
   local remote_args
-  remote_args="$(printf '%q ' "$DEPLOY_DIR" "$DEPLOY_BRANCH" "$DEPLOY_HEALTH_URL" "$DEPLOY_HEALTH_RETRIES" "$DRY_RUN" "$ROLLBACK_MODE" "$ROLLBACK_TARGET")"
+  remote_args="$(printf '%q ' "$DEPLOY_DIR" "$DEPLOY_BRANCH" "$DEPLOY_HEALTH_URL" "$DEPLOY_HEALTH_RETRIES" "$DRY_RUN" "$SKIP_MIGRATIONS" "$ROLLBACK_MODE" "$ROLLBACK_TARGET")"
 
   printf 'Connecting to %s...\n' "$DEPLOY_HOST"
   ssh "$DEPLOY_HOST" "bash -s -- ${remote_args}" <<'REMOTE_SCRIPT'
@@ -155,8 +161,9 @@ deploy_branch="$2"
 health_url="$3"
 health_retries="$4"
 dry_run="$5"
-rollback_mode="$6"
-rollback_target="${7:-}"
+skip_migrations="$6"
+rollback_mode="$7"
+rollback_target="${8:-}"
 
 state_file="$(dirname "$deploy_dir")/.last_deploy_commit"
 
@@ -219,8 +226,19 @@ fi
 deployed_commit="$(git rev-parse --short HEAD)"
 
 cd "$deploy_dir/infra"
-printf 'Building and starting backend containers for commit %s...\n' "$deployed_commit"
-docker compose up -d --build
+printf 'Building API image for commit %s...\n' "$deployed_commit"
+docker compose build api
+
+printf 'Ensuring MySQL service is healthy...\n'
+docker compose up -d --wait mysql
+
+if [[ "$skip_migrations" != "true" ]]; then
+  printf 'Running database migrations and seeds...\n'
+  docker compose run --rm api node dist/database/seeds/run-migrations-and-seed.js
+fi
+
+printf 'Starting API container for commit %s...\n' "$deployed_commit"
+docker compose up -d api
 
 healthy="false"
 for ((attempt = 1; attempt <= health_retries; attempt++)); do

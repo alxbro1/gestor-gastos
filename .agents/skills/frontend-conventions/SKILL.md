@@ -26,3 +26,4 @@ description: Arquitectura de interfaz en Next.js App Router, componentes de serv
 
 - La totalidad de los estilos se implementa exclusivamente mediante clases utilitarias de Tailwind CSS.
 - No se utilizan librerías de componentes externas. Toda la interfaz se compone mediante primitivas nativas limpias ubicadas en `@/shared/ui/`: `Button`, `Input`, `Select`, `Modal`, `Card`, `Badge`, `Skeleton` y `EmptyState`.
+- **Sin Cards Anidadas Innecesarias**: Evitar encerrar listas de cards de detalle dentro de otra `Card` externa con borde, sombra y fondo diferenciado (especialmente en vistas mobile donde una tabla de escritorio se reemplaza por cards individuales). Si el contenedor no representa una sección semántica diferenciada, renderizar las cards directamente sobre el fondo de la página o usar un contenedor sin bordes ni background propio.

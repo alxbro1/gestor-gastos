@@ -18,6 +18,7 @@ Plataforma integral web para la gestión de finanzas personales y grupales (hoga
 4. **Seguridad y Aislamiento**: Cada consulta y mutación sobre una cuenta valida la pertenencia del usuario mediante `AccountMemberGuard`. Cuentas personales son inmutables respecto a miembros e invitaciones.
 5. **Autenticación BFF (Backend for Frontend)**: Next.js maneja la sesión mediante cookies httpOnly y un proxy interno (`/api/proxy/*`) para llamadas autenticadas en el cliente.
 6. **Diseño Mobile-First**: Toda la plataforma debe diseñarse con enfoque *mobile-first*. Las vistas, tablas o listados de datos, modales, controles táctiles y flujos de navegación deben priorizar la usabilidad en pantallas móviles pequeñas y escalar progresivamente hacia escritorio mediante breakpoints responsivos (`sm:`, `md:`, `lg:`).
+7. **Sin Cards Anidadas Innecesarias**: No se debe renderizar una `Card` contenedora (con bordes, sombra y fondo diferenciado) envolviendo otras cards de detalle si no aporta una agrupación semántica real (por ejemplo, listados de ítems en mobile). En esos casos, las cards de detalle deben apoyarse directamente sobre el fondo de la vista o, si requieren un contenedor lógico, este debe carecer de bordes, sombra y fondo propio.
 
 ## Comandos Esenciales
 

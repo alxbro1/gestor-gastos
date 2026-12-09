@@ -196,8 +196,8 @@ export function AccountTransactionsView({
         </div>
       </div>
 
-      <Card>
-        {allTransactions.length === 0 ? (
+      {allTransactions.length === 0 ? (
+        <Card>
           <EmptyState
             title="No hay movimientos cargados"
             description="Comenzá registrando el primer gasto o ingreso para esta cuenta."
@@ -205,71 +205,73 @@ export function AccountTransactionsView({
               <Button onClick={openCreateModal}>Cargar movimiento</Button>
             }
           />
-        ) : (
-          <>
-            <div className="md:hidden space-y-3">
-              {allTransactions.map((tx) => (
-                <div
-                  key={tx.id}
-                  onClick={() => openEditModal(tx)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openEditModal(tx);
-                    }
-                  }}
-                  className="rounded-xl border border-slate-200 bg-white p-3.5 active:bg-slate-50 transition-colors cursor-pointer space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-semibold text-slate-900 break-words">
-                          {tx.description}
-                        </span>
-                        <TransactionTypeBadge type={tx.type} />
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {formatDay(tx.occurredAt)} · {tx.paidBy.name || 'Usuario'}
-                      </div>
+        </Card>
+      ) : (
+        <>
+          <div className="md:hidden space-y-3">
+            {allTransactions.map((tx) => (
+              <div
+                key={tx.id}
+                onClick={() => openEditModal(tx)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openEditModal(tx);
+                  }
+                }}
+                className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs active:bg-slate-50 transition-colors cursor-pointer space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold text-slate-900 break-words">
+                        {tx.description}
+                      </span>
+                      <TransactionTypeBadge type={tx.type} />
                     </div>
-
-                    <div className="text-right shrink-0">
-                      <div className={`text-sm font-bold ${getAmountColorClass(tx.type)}`}>
-                        {getAmountPrefix(tx.type)}
-                        {formatMoney(tx.amountArsMinor)}
-                      </div>
-                      {tx.type === TransactionType.DEBT_PAYABLE && (
-                        <div className="text-[10px] text-purple-600 font-medium">
-                          No resta liquidez
-                        </div>
-                      )}
-                      {tx.currency === Currency.USD && (
-                        <div className="text-[10px] text-slate-400">
-                          u$s {(tx.amountMinor / 100).toFixed(2)} (@ {tx.exchangeRate})
-                        </div>
-                      )}
+                    <div className="text-xs text-slate-500">
+                      {formatDay(tx.occurredAt)} · {tx.paidBy.name || 'Usuario'}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <div>{tx.category ? <CategoryPill category={tx.category} /> : <span className="text-[11px] text-slate-400">Sin categoría</span>}</div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDelete(e, tx.id)}
-                      className="text-slate-400 hover:text-rose-600 transition-colors p-2 -mr-1.5 rounded-lg"
-                      title="Eliminar"
-                      aria-label={`Eliminar ${tx.description}`}
-                    >
-                      🗑️
-                    </button>
+                  <div className="text-right shrink-0">
+                    <div className={`text-sm font-bold ${getAmountColorClass(tx.type)}`}>
+                      {getAmountPrefix(tx.type)}
+                      {formatMoney(tx.amountArsMinor)}
+                    </div>
+                    {tx.type === TransactionType.DEBT_PAYABLE && (
+                      <div className="text-[10px] text-purple-600 font-medium">
+                        No resta liquidez
+                      </div>
+                    )}
+                    {tx.currency === Currency.USD && (
+                      <div className="text-[10px] text-slate-400">
+                        u$s {(tx.amountMinor / 100).toFixed(2)} (@ {tx.exchangeRate})
+                      </div>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
 
-            <div className="hidden md:block overflow-x-auto">
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <div>{tx.category ? <CategoryPill category={tx.category} /> : <span className="text-[11px] text-slate-400">Sin categoría</span>}</div>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDelete(e, tx.id)}
+                    className="text-slate-400 hover:text-rose-600 transition-colors p-2 -mr-1.5 rounded-lg"
+                    title="Eliminar"
+                    aria-label={`Eliminar ${tx.description}`}
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <Card className="hidden md:block">
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-400 font-semibold uppercase tracking-wider">
@@ -335,22 +337,22 @@ export function AccountTransactionsView({
                 </tbody>
               </table>
             </div>
-          </>
-        )}
+          </Card>
 
-        {hasNextPage && (
-          <div
-            ref={loadMoreRef}
-            className="pt-4 text-center border-t border-slate-100 mt-4"
-          >
-            <span className="text-xs text-slate-500">
-              {isFetchingNextPage
-                ? 'Cargando más movimientos...'
-                : 'Deslizá para cargar más movimientos'}
-            </span>
-          </div>
-        )}
-      </Card>
+          {hasNextPage && (
+            <div
+              ref={loadMoreRef}
+              className="pt-2 text-center"
+            >
+              <span className="text-xs text-slate-500">
+                {isFetchingNextPage
+                  ? 'Cargando más movimientos...'
+                  : 'Deslizá para cargar más movimientos'}
+              </span>
+            </div>
+          )}
+        </>
+      )}
 
       <CreateTransactionModal
         isOpen={isModalOpen}
